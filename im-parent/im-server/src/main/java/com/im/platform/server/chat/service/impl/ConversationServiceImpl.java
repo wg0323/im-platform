@@ -302,6 +302,7 @@ public class ConversationServiceImpl extends ServiceImpl<ConversationMapper, Con
         }
         if (Objects.equals(TYPE_GROUP, conversation.getType())) {
             ChatGroup group = groups.get(conversation.getGroupId());
+            vo.setGroupId(conversation.getGroupId());
             if (group == null) {
                 vo.setTitle("群聊");
             } else {

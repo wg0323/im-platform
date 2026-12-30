@@ -29,9 +29,6 @@ signing.properties
 *.ipr
 *.iws
 .vscode/*
-!.vscode/settings.json
-!.vscode/launch.json
-!.vscode/tasks.json
 .classpath
 .project
 .settings/
@@ -59,5 +56,3 @@ Thumbs.db
 ehthumbs.db
 Desktop.ini
 $RECYCLE.BIN/
-/db
-/docs

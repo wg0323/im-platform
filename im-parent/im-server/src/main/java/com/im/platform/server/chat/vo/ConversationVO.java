@@ -24,6 +24,9 @@ public class ConversationVO {
     @Schema(description = "单聊对方头像 URL")
     private String avatarUrl;
 
+    @Schema(description = "群 ID（群聊时返回）", type = "string")
+    private Long groupId;
+
     @Schema(description = "群头像媒体 ID（群聊时返回）", type = "string")
     private Long groupAvatarFileId;
 

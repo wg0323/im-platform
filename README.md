@@ -28,7 +28,7 @@ im-platform 是把 simple-chat 的聊天能力裁剪成可复用的一份实现�
 - √ Webhook 事件（outbox + 签名 + 退避重试 + 多实例不重复投递）
 - √ 多实例部署（Nginx + Redis Streams 广播投递）、Prometheus/Grafana/Alertmanager 观测与告警
 - √ im-client-java 轻量客户端（JDK HttpClient + Jackson）
-- Android SDK 与示例 App（规划中，见实施计划阶段 3）
+- √ Android SDK（`im-android-sdk`）与示例 App（`im-demo-android`）：会话/消息/图片/语音/群管理与好友流程
 
 ## 技术栈
 
@@ -45,6 +45,9 @@ im-platform 是把 simple-chat 的聊天能力裁剪成可复用的一份实现�
 | 网关 | Nginx | 1.27.0 |
 | 观测 | Prometheus / Grafana / Alertmanager | 3.17.0 / 13.4.1 / 0.28.1 |
 | 客户端封装 | im-client-java（JDK HttpClient + Jackson） | 1.0.0-SNAPSHOT |
+| Android | Kotlin / Jetpack Compose | 2.2.10 / BOM 2025.09.00 |
+| Android 构建 | AGP / Gradle | 9.5.0 / 9.6.0 |
+| Android SDK | compileSdk / minSdk / targetSdk | 36 / 26 / 36 |
 
 ## 项目结构
 
@@ -55,6 +58,8 @@ im-platform/
 │   ├── im-framework/           # 令牌、安全过滤、幂等、限流、MinIO 存储、全局异常
 │   └── im-server/              # 启动类与 user/friend/group/chat/media/ws/internal/webhook/auth 模块
 ├── im-client-java/             # 业务后端调用 IM 的 HTTP 客户端（独立 Maven 模块）
+├── im-android-sdk/             # Android library：模型、Retrofit、WS 重连、令牌刷新、媒体与同步
+├── im-demo-android/            # 示例 App：换票登录、会话、聊天、语音/图片、群与好友管理
 ├── db/                         # schema.sql、seed.sql、后续 upgrade/
 ├── deploy/                     # compose、Nginx、observability、perf 压测脚本
 ├── docs/                       # 设计方案、实施计划、接入说明
@@ -70,6 +75,7 @@ im-platform/
 - MinIO（图片与语音）
 - Docker 24+ 与 Docker Compose v2（使用 `deploy/` 编排时）
 - 可选：k6（运行 HTTP/消息压测脚本）
+- Android 构建：Android SDK（compileSdk 36）与 JDK 17；Gradle Wrapper 9.6.0 已随仓库提供
 
 ## 快速开始
 
@@ -122,6 +128,19 @@ mvn -f im-parent/pom.xml test -Dmaven.test.skip=false
 mvn -f im-client-java/pom.xml test -Dmaven.test.skip=false
 ```
 
+### Android 构建与运行
+
+```bash
+# 1. 在仓库根执行：SDK 单元测试 + demo 单元测试
+./gradlew :im-android-sdk:testDebugUnitTest :im-demo-android:testDebugUnitTest
+
+# 2. 构建 demo Debug APK（产物：im-demo-android/build/outputs/apk/debug/im-demo-android-debug.apk）
+./gradlew :im-demo-android:assembleDebug
+
+# 3. 修改默认开发机地址（gradle.properties 的 serverHost / internalPort，或在 demo 登录页填写）
+# 4. 真机/模拟器安装后，在登录页填写 Internal Token 与测试用户标识、昵称即可换票进入聊天（仅 demo 调试用）
+```
+
 ### 业务后端接入
 
 ```xml
@@ -162,6 +181,7 @@ ImModels.ImToken token = client.issueToken("biz-1001", "android", "device-01");
 | `im.rate-limit.friend-per-minute` | 好友申请每用户每分钟上限 | `20` |
 | `im.rate-limit.media-per-minute` | 媒体上传每用户每分钟上限 | `30` |
 | `KNIFE4J_PRODUCTION` | 生产关闭在线接口文档 | `false` |
+| `serverHost` / `internalPort`（`gradle.properties`） | demo 默认连接的开发机地址与 Internal 端口（`im-demo-android` 的 BuildConfig 字段） | `192.168.0.150` / `18081` |
 | `MYSQL_MEM_LIMIT` / `MYSQL_CPU_LIMIT` 等 `*_MEM_LIMIT` / `*_CPU_LIMIT` | 容器 `deploy.resources.limits` 的覆盖值，写在 `deploy/.env`；开发档默认值已写在 compose（mysql 768m、redis 256m、app 640m 等，全部容器合计约 3.75G） | 见 `deploy/.env.example` |
 | `JAVA_TOOL_OPTIONS` | 容器内 JVM 内存基线（堆为容器 limit 的 75%、初始堆同最大堆、OOM 堆转储到 `/logs/heapdump.hprof`） | 见 `deploy/docker-compose.yml` 与 Dockerfile |
 
