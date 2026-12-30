@@ -1,0 +1,279 @@
+# im-platform 本地编排（遵循 deploy-spec DS-1~DS-6）
+#
+# 项目名：顶层 name: im-platform；容器名使用 Compose 默认 {project}-{service}-{index}，不写 container_name。
+# 资源限制：每个服务通过 deploy.resources.limits 设置 memory + cpus，默认值为开发机 32G 档：
+#   - 全部容器 limits 合计 3840Mi（约 3.75G）≤ 8G
+#   - 后端核心栈（mysql 768m + redis 256m + app1 640m + app2 640m = 2304Mi）≤ 2.5G
+#   - 测试/生产按部署机内存分档，在 deploy/.env 覆盖 *_MEM_LIMIT / *_CPU_LIMIT 放宽，不改 compose 文件
+# 端口（宿主机 -> 容器，均只绑定回环或对外仅 Nginx）：
+#   MySQL 127.0.0.1:43306 -> 3306；Redis 127.0.0.1:46379 -> 6379；MinIO 127.0.0.1:39000/39001 -> 9000/9001
+#   Nginx 8080/8081（对外 HTTP/WS）；Internal 18080：app1 -> 127.0.0.1:18081，app2 -> 127.0.0.1:18082
+#   观测：Prometheus 127.0.0.1:39090、Grafana 127.0.0.1:33000、Alertmanager 127.0.0.1:39093、redis_exporter 127.0.0.1:39121
+# 用法（在 deploy/ 目录执行，.env 与本文件同级）：
+#   docker compose --profile app --profile obs up -d
+#   首次建表：mysql -h127.0.0.1 -P43306 -uroot -p123456 < ../db/schema.sql
+# 数据持久化：命名卷，默认名 im-platform_{volume}，由 Compose 管理，不写入仓库。
+name: im-platform
+
+x-app-environment: &app-environment
+  TZ: Asia/Shanghai
+  MYSQL_HOST: mysql
+  MYSQL_PORT: "3306"
+  MYSQL_DATABASE: im_platform
+  MYSQL_USERNAME: ${MYSQL_USERNAME:-root}
+  MYSQL_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  MINIO_ENDPOINT: http://minio:9000
+  MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-admin}
+  MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-12345678}
+  MINIO_BUCKET: ${MINIO_BUCKET:-im-platform}
+  IM_TOKEN_SECRET: ${IM_TOKEN_SECRET:-im-platform-dev-token-secret-0123456789abcdef}
+  IM_INTERNAL_TOKEN: ${IM_INTERNAL_TOKEN:-dev-internal-token}
+  IM_WEBHOOK_ENABLED: ${IM_WEBHOOK_ENABLED:-false}
+  IM_WEBHOOK_URL: ${IM_WEBHOOK_URL:-}
+  IM_WEBHOOK_SECRET: ${IM_WEBHOOK_SECRET:-}
+  LOG_DIR: /logs
+  JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=75 -XX:InitialRAMPercentage=75 -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/logs/heapdump.hprof -Duser.timezone=Asia/Shanghai}
+
+x-app-common: &app-common
+  image: im-server:1.0.0-SNAPSHOT
+  profiles: ["app"]
+  build:
+    context: ../im-parent/im-server
+    dockerfile: Dockerfile
+  restart: unless-stopped
+  stop_grace_period: 40s
+  depends_on:
+    mysql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    minio:
+      condition: service_started
+  healthcheck:
+    test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
+    interval: 10s
+    timeout: 5s
+    retries: 12
+    start_period: 30s
+  deploy:
+    resources:
+      limits:
+        memory: ${APP_MEM_LIMIT:-640m}
+        cpus: "${APP_CPU_LIMIT:-1.0}"
+
+services:
+  mysql:
+    image: swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/mysql:8.0
+    restart: unless-stopped
+    command:
+      - "--skip-name-resolve"
+      - "--default-time-zone=+08:00"
+      - "--default-authentication-plugin=mysql_native_password"
+      - "--lower-case-table-names=1"
+      - "--character-set-server=utf8mb4"
+      - "--collation-server=utf8mb4_0900_ai_ci"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
+      MYSQL_DATABASE: im_platform
+    ports:
+      - "127.0.0.1:43306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: ${MYSQL_MEM_LIMIT:-768m}
+          cpus: "${MYSQL_CPU_LIMIT:-1.5}"
+
+  redis:
+    image: swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/redis:6.2.6
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --bind
+      - 0.0.0.0
+      - --protected-mode
+      - "no"
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - 128mb
+      - --maxmemory-policy
+      - allkeys-lru
+      - --dir
+      - /data
+    ports:
+      - "127.0.0.1:46379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    deploy:
+      resources:
+        limits:
+          memory: ${REDIS_MEM_LIMIT:-256m}
+          cpus: "${REDIS_CPU_LIMIT:-0.5}"
+
+  minio:
+    image: quay.io/minio/minio:latest
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-12345678}
+    command: ["server", "/data", "--console-address", ":9001"]
+    ports:
+      - "127.0.0.1:39000:9000"
+      - "127.0.0.1:39001:9001"
+    volumes:
+      - minio-data:/data
+    deploy:
+      resources:
+        limits:
+          memory: ${MINIO_MEM_LIMIT:-384m}
+          cpus: "${MINIO_CPU_LIMIT:-0.5}"
+
+  app1:
+    <<: *app-common
+    environment:
+      <<: *app-environment
+      INSTANCE_ID: app1
+      WS_PORT: "8081"
+    ports:
+      - "127.0.0.1:18081:18080"
+    volumes:
+      - app1-logs:/logs
+
+  app2:
+    <<: *app-common
+    environment:
+      <<: *app-environment
+      INSTANCE_ID: app2
+      WS_PORT: "8081"
+    ports:
+      - "127.0.0.1:18082:18080"
+    volumes:
+      - app2-logs:/logs
+
+  nginx:
+    image: swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/nginx:1.27.0
+    profiles: ["app"]
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+      - "8081:8081"
+    environment:
+      NGINX_CONFIG: nginx.compose.conf
+    volumes:
+      - "./:/opt/nginx:ro"
+    command: ["/bin/sh", "-c", "exec nginx -c /opt/nginx/$$NGINX_CONFIG -g 'daemon off;'"]
+    depends_on:
+      app1:
+        condition: service_healthy
+      app2:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: ${NGINX_MEM_LIMIT:-128m}
+          cpus: "${NGINX_CPU_LIMIT:-0.5}"
+
+  prometheus:
+    image: swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/prom/prometheus:v3.17.0
+    profiles: ["obs"]
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=15d"
+      - "--web.enable-lifecycle"
+    ports:
+      - "127.0.0.1:39090:9090"
+    volumes:
+      - "./observability:/etc/prometheus:ro"
+      - prometheus-data:/prometheus
+    deploy:
+      resources:
+        limits:
+          memory: ${PROMETHEUS_MEM_LIMIT:-512m}
+          cpus: "${PROMETHEUS_CPU_LIMIT:-0.5}"
+
+  grafana:
+    image: swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/grafana/grafana:13.4.1
+    profiles: ["obs"]
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-im-platform-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    ports:
+      - "127.0.0.1:33000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - "./observability/grafana/provisioning:/etc/grafana/provisioning:ro"
+      - "./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro"
+    deploy:
+      resources:
+        limits:
+          memory: ${GRAFANA_MEM_LIMIT:-320m}
+          cpus: "${GRAFANA_CPU_LIMIT:-0.5}"
+
+  alertmanager:
+    image: swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/prom/alertmanager:v0.28.1
+    profiles: ["obs"]
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+      - "--storage.path=/alertmanager"
+    ports:
+      - "127.0.0.1:39093:9093"
+    volumes:
+      - "./observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro"
+      - alertmanager-data:/alertmanager
+    deploy:
+      resources:
+        limits:
+          memory: ${ALERTMANAGER_MEM_LIMIT:-128m}
+          cpus: "${ALERTMANAGER_CPU_LIMIT:-0.2}"
+
+  redis-exporter:
+    image: swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/oliver006/redis_exporter:latest
+    profiles: ["obs"]
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    command: ["--redis.addr=redis:6379"]
+    ports:
+      - "127.0.0.1:39121:9121"
+    deploy:
+      resources:
+        limits:
+          memory: ${REDIS_EXPORTER_MEM_LIMIT:-64m}
+          cpus: "${REDIS_EXPORTER_CPU_LIMIT:-0.2}"
+
+volumes:
+  mysql-data:
+  redis-data:
+  minio-data:
+  prometheus-data:
+  grafana-data:
+  alertmanager-data:
+  app1-logs:
+  app2-logs:

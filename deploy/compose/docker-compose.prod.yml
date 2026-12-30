@@ -1,0 +1,91 @@
+# 生产覆盖文件（在 deploy/ 目录执行；与 docker-compose.yml 叠加，遵循 deploy-spec）
+#   docker compose -f docker-compose.yml -f compose/docker-compose.prod.yml --profile app --profile obs up -d --build
+# 差异：追加 app3；Nginx 切三实例配置；Prometheus 切 prometheus.prod.yml；观测栈追加 node-exporter。
+# 生产内存/CPU 档位在部署机 deploy/.env 覆盖 *_MEM_LIMIT / *_CPU_LIMIT，不改本文件。
+services:
+  app3:
+    image: im-server:1.0.0-SNAPSHOT
+    profiles: ["app"]
+    restart: unless-stopped
+    stop_grace_period: 40s
+    environment:
+      TZ: Asia/Shanghai
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_DATABASE: im_platform
+      MYSQL_USERNAME: ${MYSQL_USERNAME:-root}
+      MYSQL_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-admin}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-12345678}
+      MINIO_BUCKET: ${MINIO_BUCKET:-im-platform}
+      IM_TOKEN_SECRET: ${IM_TOKEN_SECRET:-im-platform-dev-token-secret-0123456789abcdef}
+      IM_INTERNAL_TOKEN: ${IM_INTERNAL_TOKEN:-dev-internal-token}
+      IM_WEBHOOK_ENABLED: ${IM_WEBHOOK_ENABLED:-false}
+      IM_WEBHOOK_URL: ${IM_WEBHOOK_URL:-}
+      IM_WEBHOOK_SECRET: ${IM_WEBHOOK_SECRET:-}
+      LOG_DIR: /logs
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=75 -XX:InitialRAMPercentage=75 -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/logs/heapdump.hprof -Duser.timezone=Asia/Shanghai}
+      INSTANCE_ID: app3
+      WS_PORT: "8081"
+    ports:
+      - "127.0.0.1:18083:18080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    volumes:
+      - app3-logs:/logs
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: ${APP_MEM_LIMIT:-640m}
+          cpus: "${APP_CPU_LIMIT:-1.0}"
+
+  nginx:
+    environment:
+      NGINX_CONFIG: nginx.conf
+    depends_on:
+      app3:
+        condition: service_healthy
+
+  prometheus:
+    command:
+      - "--config.file=/etc/prometheus/prometheus.prod.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=15d"
+      - "--web.enable-lifecycle"
+
+  node-exporter:
+    image: swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/prom/node-exporter:v1.9.1
+    profiles: ["obs"]
+    restart: unless-stopped
+    pid: host
+    command:
+      - "--path.procfs=/host/proc"
+      - "--path.sysfs=/host/sys"
+      - "--path.rootfs=/rootfs"
+      - "--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)"
+    volumes:
+      - "/proc:/host/proc:ro"
+      - "/sys:/host/sys:ro"
+      - "/:/rootfs:ro"
+    deploy:
+      resources:
+        limits:
+          memory: ${NODE_EXPORTER_MEM_LIMIT:-64m}
+          cpus: "${NODE_EXPORTER_CPU_LIMIT:-0.2}"
+
+volumes:
+  app3-logs:

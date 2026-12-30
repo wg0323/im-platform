@@ -1,0 +1,54 @@
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'im_ws_handshakes_total{result="failure",reason="missing_token",app_instance="app1",application="im-server"}'
+        values: '0+600x10'
+      - series: 'im_ws_handshakes_total{result="success",reason="none",app_instance="app1",application="im-server"}'
+        values: '0+600x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: ImWsHandshakeFailureRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: ws
+            exp_annotations:
+              summary: "WS 握手失败率过高"
+              description: "最近 5 分钟握手失败占比超过 20%，且总握手速率大于 0.1/s。"
+
+  - interval: 1m
+    input_series:
+      - series: 'im_capacity_online_used{app_instance="app1"}'
+        values: '85x10'
+      - series: 'im_capacity_online_limit{app_instance="app1"}'
+        values: '100x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: ImOnlineCapacitySoftWatermark
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: capacity
+            exp_annotations:
+              summary: "WS 在线席位达到软水位"
+              description: "在线席位使用率达到容量上限的 80%，请扩容或评估阈值；该指标由容量治理阶段启用。"
+
+  - interval: 1m
+    input_series:
+      - series: 'im_webhook_outbox_pending{app_instance="app1"}'
+        values: '150x10'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ImWebhookFailureOrBacklog
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: webhook
+            exp_annotations:
+              summary: "Webhook 投递失败或积压"
+              description: "存在 Webhook 投递失败，或待投递事件超过 100 条，请检查接收端与网络。"

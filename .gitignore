@@ -1,0 +1,63 @@
+# ---------- 构建产物 ----------
+target/
+build/
+out/
+*.class
+dependency-reduced-pom.xml
+.flattened-pom.xml
+
+# ---------- 运行日志与转储 ----------
+logs/
+*.log
+hs_err_pid*
+replay_pid*
+*.hprof
+
+# ---------- 环境配置与密钥（.env.example 需要入库） ----------
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+keystore.properties
+signing.properties
+
+# ---------- IDE ----------
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/*
+!.vscode/settings.json
+!.vscode/launch.json
+!.vscode/tasks.json
+.classpath
+.project
+.settings/
+.factorypath
+
+# ---------- Android（Gradle） ----------
+.gradle/
+.kotlin/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+.cxx/
+.externalNativeBuild/
+captures/
+
+# ---------- 本地覆盖文件 ----------
+docker-compose.override.yml
+deploy/docker-compose.override.yml
+
+# ---------- 操作系统 ----------
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+/db
+/docs

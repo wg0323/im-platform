@@ -1,0 +1,126 @@
+groups:
+  - name: im-observability
+    rules:
+      - alert: ImWsHandshakeFailureRateHigh
+        expr: |
+          (
+            sum(rate(im_ws_handshakes_total{result="failure"}[5m]))
+            /
+            clamp_min(sum(rate(im_ws_handshakes_total[5m])), 1e-9)
+          ) > 0.2
+          and
+          sum(rate(im_ws_handshakes_total[5m])) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+          component: ws
+        annotations:
+          summary: "WS 握手失败率过高"
+          description: "最近 5 分钟握手失败占比超过 20%，且总握手速率大于 0.1/s。"
+
+      - alert: ImHttpP99LatencyHigh
+        expr: |
+          histogram_quantile(0.99,
+            sum by (le) (rate(http_server_requests_seconds_bucket{uri!~"/actuator.*"}[5m]))
+          ) > 1
+        for: 5m
+        labels:
+          severity: warning
+          component: http
+        annotations:
+          summary: "HTTP 接口 P99 延迟超过 1 秒"
+          description: "最近 5 分钟业务接口 P99 延迟持续高于 1 秒，请检查 CPU、Redis 与数据库等待。"
+
+      - alert: ImJvmHeapHigh
+        expr: |
+          sum by (instance) (jvm_memory_used_bytes{area="heap"})
+          /
+          clamp_min(sum by (instance) (jvm_memory_max_bytes{area="heap"} > 0), 1)
+          > 0.9
+        for: 10m
+        labels:
+          severity: warning
+          component: jvm
+        annotations:
+          summary: "应用 JVM 堆使用率超过 90%"
+          description: "实例 {{ $labels.instance }} 堆使用率持续超过 90%，需排查内存或考虑扩容。"
+
+      - alert: ImJvmGcPauseHigh
+        expr: sum by (instance) (rate(jvm_gc_pause_seconds_sum[5m])) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+          component: jvm
+        annotations:
+          summary: "JVM GC 停顿占比偏高"
+          description: "实例 {{ $labels.instance }} 最近 5 分钟 GC 停顿时间占比超过 10%。"
+
+      - alert: ImProcessCpuHigh
+        expr: process_cpu_usage > 0.85
+        for: 10m
+        labels:
+          severity: warning
+          component: app
+        annotations:
+          summary: "应用进程 CPU 使用率超过 85%"
+          description: "实例 {{ $labels.instance }} 进程 CPU 持续高于 85%，请检查连接数、消息吞吐与 GC。"
+
+      - alert: ImStreamGroupPendingHigh
+        expr: max by (group) (im_redis_stream_group_pending) > 1000
+        for: 5m
+        labels:
+          severity: warning
+          component: stream
+        annotations:
+          summary: "Redis Stream 消费组 PEL 积压超过 1000"
+          description: "消费组 {{ $labels.group }} pending 持续超过 1000，检查 Stream 消费与死组清理。"
+
+      - alert: ImWebhookFailureOrBacklog
+        expr: |
+          im_webhook_outbox_pending > 100
+          or
+          sum(increase(im_webhook_send_total{result="failure"}[5m])) > 0
+        for: 2m
+        labels:
+          severity: warning
+          component: webhook
+        annotations:
+          summary: "Webhook 投递失败或积压"
+          description: "存在 Webhook 投递失败，或待投递事件超过 100 条，请检查接收端与网络。"
+
+      - alert: ImOnlineCapacitySoftWatermark
+        expr: |
+          max(im_capacity_online_limit) > 0
+          and
+          (
+            max(im_capacity_online_used)
+            /
+            max(im_capacity_online_limit)
+          ) >= 0.8
+        for: 5m
+        labels:
+          severity: warning
+          component: capacity
+        annotations:
+          summary: "WS 在线席位达到软水位"
+          description: "在线席位使用率达到容量上限的 80%，请扩容或评估阈值；该指标由容量治理阶段启用。"
+
+      - alert: ImCapacityRejected
+        expr: sum(rate(im_capacity_rejections_total[5m])) > 0
+        for: 2m
+        labels:
+          severity: info
+          component: capacity
+        annotations:
+          summary: "容量准入已开始拒绝请求"
+          description: "最近 5 分钟出现容量拒绝；该指标由容量治理阶段启用。"
+
+      - alert: ImRedisQuotaFallback
+        expr: sum(rate(im_capacity_redis_fallback_total[5m])) > 0
+        for: 2m
+        labels:
+          severity: critical
+          component: capacity
+        annotations:
+          summary: "Redis 配额降级为单实例兜底"
+          description: "Redis 不可用，容量准入已降级为进程内兜底上限；该指标由容量治理阶段启用。"

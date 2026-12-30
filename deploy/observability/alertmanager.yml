@@ -1,0 +1,16 @@
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: ops-webhook
+  group_by: ["alertname", "severity"]
+  group_wait: 10s
+  group_interval: 30s
+  repeat_interval: 4h
+
+receivers:
+  - name: ops-webhook
+    webhook_configs:
+      # 本地默认投递到宿主机临时接收器；生产替换为实际运维通知网关地址。
+      - url: "http://host.docker.internal:19093/webhook"
+        send_resolved: true

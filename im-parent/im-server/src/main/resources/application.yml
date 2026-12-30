@@ -1,0 +1,112 @@
+server:
+  port: 8080
+  shutdown: graceful
+  forward-headers-strategy: framework
+  servlet:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
+
+spring:
+  application:
+    name: im-server
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+  datasource:
+    url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:im_platform}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${MYSQL_USERNAME:root}
+    password: ${MYSQL_PASSWORD:123456}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      database: 0
+      timeout: 3s
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 12MB
+  jackson:
+    time-zone: Asia/Shanghai
+
+mybatis-plus:
+  global-config:
+    db-config:
+      id-type: ASSIGN_ID
+  configuration:
+    map-underscore-to-camel-case: true
+
+im:
+  token:
+    secret: ${IM_TOKEN_SECRET:im-platform-dev-token-secret-0123456789abcdef}
+    access-ttl: 30m
+    refresh-ttl: 7d
+    refresh-grace: 30s
+  internal:
+    port: ${IM_INTERNAL_PORT:18080}
+    token: ${IM_INTERNAL_TOKEN:dev-internal-token}
+  ws:
+    port: ${WS_PORT:8081}
+    path: /ws
+    instance-id: ${INSTANCE_ID:node-${server.port:8080}}
+    stream-key: ${WS_STREAM_KEY:im:dispatch}
+    stream-maxlen: 200000
+    idle-timeout-seconds: 75
+    presence-ttl-seconds: 90
+    claim-idle-seconds: 60
+    lease-ttl-seconds: 30
+  observability:
+    stream-sample-interval-ms: 15000
+  storage:
+    minio:
+      endpoint: ${MINIO_ENDPOINT:http://127.0.0.1:9000}
+      access-key: ${MINIO_ACCESS_KEY:admin}
+      secret-key: ${MINIO_SECRET_KEY:12345678}
+      bucket: ${MINIO_BUCKET:im-platform}
+  webhook:
+    enabled: ${IM_WEBHOOK_ENABLED:false}
+    url: ${IM_WEBHOOK_URL:}
+    secret: ${IM_WEBHOOK_SECRET:}
+    timeout: 5s
+    batch-size: 50
+    max-retry: 5
+    retention-days: 7
+  rate-limit:
+    enabled: true
+    message-per-minute: 60
+    friend-per-minute: 20
+    media-per-minute: 30
+  idempotency:
+    min-key-length: 8
+    max-key-length: 128
+    in-progress-ttl: 30s
+    completed-ttl: 24h
+    max-result-bytes: 65536
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+knife4j:
+  enable: true
+  production: ${KNIFE4J_PRODUCTION:false}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}
+      app_instance: ${im.ws.instance-id}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
