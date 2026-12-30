@@ -39,11 +39,10 @@ x-app-environment: &app-environment
 x-app-common: &app-common
   image: im-server:1.0.0-SNAPSHOT
   profiles: ["app"]
-  build:
-    context: ../im-parent/im-server
-    dockerfile: Dockerfile
   restart: unless-stopped
   stop_grace_period: 40s
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
   depends_on:
     mysql:
       condition: service_healthy
@@ -145,6 +144,9 @@ services:
 
   app1:
     <<: *app-common
+    build:
+      context: ../im-parent/im-server
+      dockerfile: Dockerfile
     environment:
       <<: *app-environment
       INSTANCE_ID: app1

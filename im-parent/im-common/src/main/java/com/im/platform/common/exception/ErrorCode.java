@@ -6,7 +6,7 @@ package com.im.platform.common.exception;
 public enum ErrorCode {
 
     PARAM_INVALID(40001, 400, "参数校验失败"),
-    FILE_TOO_LARGE(40002, 400, "文件大小超出限制"),
+    FILE_TOO_LARGE(40002, 413, "文件大小超出限制"),
     FILE_TYPE_NOT_ALLOWED(40003, 400, "文件类型不支持"),
     UNAUTHORIZED(40100, 401, "未登录或登录已过期"),
     FORBIDDEN(40300, 403, "无权执行该操作"),

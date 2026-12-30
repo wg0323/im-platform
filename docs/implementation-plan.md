@@ -901,21 +901,40 @@ location ~ ^/(doc\.html|swagger-ui|v3/api-docs|webjars/) { return 404; }
 | 0.1~0.3 | 完成 | 设计文档已对齐决策；双端口 4 组 curl 实测通过；`PortScopeFilterTest` 5 项通过；`OutboxClaimConcurrencyTest`（冒烟后已删除）2 并发领取 100 条无重复 |
 | 1.1~1.12 | 主体完成 | 三模块迁移、裁剪 auth-starter/LiveKit/JCodec、新增令牌/限流/Internal/Webhook/群成员管理/解除好友/系统消息/导出；`mvn -f im-parent/pom.xml test -Dmaven.test.skip=false` 通过 |
 | 2.1~2.9 | 完成 | 全链路冒烟（临时 MySQL 8.0 + Redis 6.2.6）通过：用户同步、好友建立、换票、`/api/users/me`、好友列表、单聊创建幂等、消息发送与 `clientMsgId` 幂等、`afterSeq` 同步、refresh 轮换与 30 秒宽限、建群与 `Idempotency-Key` 幂等、群系统消息 `type=4`、登出后 401、禁用后换票 403、删除后好友清理、群/成员/好友游标导出、Internal 错误令牌 401、8080 上 `/internal/**` 404、18080 上 `/api/**` 404 |
-| 3.1 媒体后端 | 完成主体 | 去视频与 JCodec、上传写 `conversation_id`、语音时长校验、下载判权；MinIO 上传与判权集成用例待补 |
-| 3.2 Android SDK | 完成 | `im-android-sdk`：ImSdk/ImSdkConfig、ImTokenStore(DataStore)、TokenRefresher/AuthAuthenticator、ChatSocket+ReconnectPolicy（1~30 秒随机抖动、5 秒 ping）、Chat/Friend/Group/User/Media 仓库、本地缓存与 SyncManager；单元测试 8 个测试类 41 项通过（含 ReconnectPolicyTest、TokenRefresherTest、AuthAuthenticatorTest 基于 MockWebServer、SyncManagerTest） |
-| 3.3 示例 App | 完成（未上真机/模拟器） | `im-demo-android`：demo 换票登录页、会话列表、聊天（文字/图片/语音）、通讯录、好友搜索/申请、建群与群管理页、设置与登出；移除登录注册、朋友圈、一对一视频、好友二维码；`assembleDebug` 产出 APK，`lintDebug` 与 `ChatTimeFormatTest` 6 项通过；后端契约冒烟（群会话返回 `groupId`、`POST /api/conversations/single`、refresh）通过 |
-| 4.1~4.4、4.6、4.7 | 配置与脚本完成 | Compose/生产覆盖、Nginx（`/internal/**` 404、12m、8080/8081）、Dockerfile、Prometheus/告警/看板改名、压测脚本已改为 Internal 换票、README 与接入说明已产出；`WsLoadClient.java` 已用 `javac -encoding UTF-8` 编译校验 |
+| 3.1 媒体后端 | 完成 | 去视频与 JCodec、上传写 `conversation_id`、语音时长校验、下载判权；真实 MinIO 上传/下载/判权/413 链路实测见下方「本轮收尾」 |
+| 3.2 Android SDK | 完成 | `im-android-sdk`：ImSdk/ImSdkConfig、ImTokenStore(DataStore)、TokenRefresher/AuthAuthenticator、ChatSocket+ReconnectPolicy（1~30 秒随机抖动、5 秒 ping）、Chat/Friend/Group/User/Media 仓库、本地缓存与 SyncManager；8 个测试类 41 项通过（`./gradlew :im-android-sdk:testDebugUnitTest :im-demo-android:testDebugUnitTest`） |
+| 3.3 示例 App | 完成 | `im-demo-android`：demo 换票登录页、会话列表、聊天（文字/图片/语音）、通讯录、好友搜索/申请、建群与群管理页、设置与登出；真机/模拟器端到端验证见下方「本轮收尾」；`lintDebug`、`ChatTimeFormatTest` 6 项通过 |
+| 4.1~4.8 | 完成（生产三实例配置校验，未实际起 app3） | Compose/生产覆盖 `config -q` 通过；`--profile app --profile obs up -d --build` 全栈 10 容器启动并 healthy；DS-6 资源上限、镜像非 root、promtool 校验与告警投递、500 WS 基线、死组清理演练均实测（详见下方） |
 | im-client-java | 完成 | `ImClientTest` 4 项、`WebhookVerifierTest` 3 项通过 |
-| deploy-spec 整改（2026-12-30 补做） | 完成 | `~/.codebuddy/skills/deploy-spec` 已安装；Compose/生产覆盖/Dockerfile/`.env.example` 按 DS-1~DS-6 重写：去 `mem_limit` 与 `container_name`、全服务 `deploy.resources.limits` memory+cpus、开发档预算、`JAVA_TOOL_OPTIONS` 基线、`/logs` 卷、命名卷数据；本地验证改用 compose 启动中间件；DS-6 实测：`docker compose up -d mysql redis` 后容器名为 `im-platform-mysql-1`/`im-platform-redis-1`，`docker inspect` 显示内存 768Mi/256Mi、NanoCpus 1.5/0.5 生效，`docker stats --no-stream` LIMIT 列显示 768MiB/256MiB，验证后 `docker compose down -v` 清理 |
+| git 初始化与提交 | 完成 | 仓库 `main` 已提交 `bec0840 feat(android): 交付 Android SDK 与示例 App`（纳入 `db/`、`docs/`，移除已跟踪 `.vscode`）；本轮修复与基线文档随收尾提交入库 |
+| deploy-spec 整改（2026-12-30 补做） | 完成 | `deploy-spec` 已安装；Compose/生产覆盖/Dockerfile/`.env.example` 按 DS-1~DS-6 重写：去 `mem_limit` 与 `container_name`、全服务 `deploy.resources.limits` memory+cpus、开发档预算、`JAVA_TOOL_OPTIONS` 基线、`/logs` 卷、命名卷数据；DS-6 实测：容器名 `im-platform-*`，`docker inspect` 内存/CPU 与 `docker stats` LIMIT 列均与设定一致（full stack 实测：mysql 768m、redis 256m、minio 384m、app1/app2 640m、nginx 128m、prometheus 512m、grafana 320m、alertmanager 128m、redis-exporter 64m；验证结束 `docker compose down -v` 清理） |
 
-说明：2026-12-30 首次验证时 `deploy-spec` 未安装到 CodeBuddy，临时 MySQL/Redis 曾用 `docker run` 启动且未设资源上限；技能安装后已按 deploy-spec 整改并改为 compose 启动，详见上文「deploy-spec 整改」行。
+### 本轮收尾（2026-12-30 晚，真实 compose 栈）
+
+| 范围 | 状态 | 证据 |
+| --- | --- | --- |
+| 0.4 跨实例断连 | 完成 | 真实 Nginx(8081) + app1/app2：`seed-user-a` 建立 4 条 WS（2 落 app1、2 落 app2），`seed-user-b` 1 条作对照；`POST /internal/auth/revoke` 后 4 条均在 22 ms 内收到 `{"type":"error","data":{"code":40100,"message":"会话已失效"}}` 并断开，对照连接 3s 后仍在线；禁用用户 19 ms、删除用户 14 ms 同路径断开（`WsDisableDeleteCheck`） |
+| 0.5 死消费组清理 | 完成 | 21:32:46 `docker compose stop app2`；租约 t+21s 过期；21:33:19（t+33s）app1 日志 `已清理失效实例消费组: stream=im:dispatch, group=gw-app2`，`im_ws_dead_groups_destroyed_total{app_instance="app1"}` 0→1；`gw-app1` 保留且 pending 0 不变，远小于 90s 要求 |
+| 2.7 Webhook 真实接收端 | 完成 | 宿主机 Node 接收端（19090）验签并落 JSONL：成功路径 12 个事件（`friend.requested`、`friend.accepted`、10×`group.created`）`X-IM-Event-Id` 与 body 一致、HMAC 全部有效、时间戳偏差 <5 分钟、eventId 去重 12/12；outbox 全部 `SENT` 且 `COUNT(*)=COUNT(DISTINCT event_id)`。失败路径接收端对指定事件强制 500×5：5 次尝试间隔 2s/6s/30s/120s（含 2s 调度轮询，对应 1/5/30/120s 退避），第 5 次后 outbox `status=FAILED, retry_count=5`，日志 `Webhook 投递达到最大重试次数，标记 FAILED`，`im_webhook_send_total{result="failure"}` 递增，Prometheus `ImWebhookFailureOrBacklog` 进入 firing 并经 Alertmanager 投递到宿主机 19093 接收端 |
+| 3.1 媒体 MinIO/判权 | 完成 | 经 Nginx 8080：PNG 上传 200（宽高 1×1）、上传者/会话成员下载 200、非成员 403、匿名 401、Range 206；语音 3200ms 200、缺 `durationMs`/60001 400、非成员上传 403、`image/gif` 与 `video/mp4` 400；11 MB 返回 413（应用 JSON）、13 MB 返回 413（Nginx）；`im_media_file` 的 `conversation_id/file_key/duration_ms/width/height` 正确，MinIO 数据卷出现对应对象；Android 上传的图片（1200×1600 JPEG 24,205 B）与语音（2,341 ms audio/mp4 12,654 B）同样写入 MinIO，会话成员 bob 200 / 非成员 carol 403 |
+| 4.1~4.4 镜像与全栈 | 完成 | `mvn package` 后 `docker compose --profile app --profile obs up -d --build` 10 个服务全部 Up/healthy；镜像 `java -version` 为 17.0.17、进程 `uid=10001(app)`；Nginx 屏蔽 `/internal/**`、`/actuator/**`、Knife4j 均 404，外部 `/api/users/me` 401，内网 `app1:18080/actuator/prometheus` 200、无 token `/internal/**` 401；Prometheus 3 个抓取目标全 up，3 个 Grafana 看板可见；`promtool check rules` 10 rules SUCCESS、`promtool test rules alerts.test.yml` SUCCESS；生产覆盖 `config -q` 通过 |
+| 4.6 压测与基线 | 完成 | `docs/capacity-baseline.md` 已回填真实数据：两实例 500 WS 全 ready（250/250，p50 3~5ms、p95 13~22ms、0 失败），单实例 500 WS 全 ready（p50 3ms、p95 23ms）；HTTP 两实例 `/api/users/me` 2064.8 req/s p99 97.3ms、`/api/conversations` 2137.7 req/s p99 84.5ms，单实例 1292.5/1852.4 req/s；阈值未改写入生产配置 |
+| 3.4 & 6 Android 模拟器端到端 | 完成 | AVD Pixel_10_Pro_XL（Android 17，headless，WHPX）安装 `-PserverHost=10.0.2.2 -PinternalPort=18081` 构建的 debug APK：登录页换票进入、后端创建会话并推送 `hello from bob` 实时出现在列表/聊天；App 经输入框发送文字（seq 2）、相册选图上传（消息 `type=2`、seq 3、JPEG 24,205 B）、按住说话录音 2,341ms 上传（`type=3`、seq 4、m4a 12,654 B）；后台收到新消息产生通知（title=Android Bob、text=notification ping from bob），展开通知栏点击后直达对应聊天页且通知自动清除；飞行模式断网期间 bob 发送的消息在恢复网络后由 `afterSeq` 补拉显示（seq 6） |
+| §6 全量验收 | 完成 | 系统消息 `type=4` 客户端伪造返回 400，群历史保留 `群聊已创建`/`新成员加入群聊`；入群新成员 `lastReadSeq=3=入群前 lastSeq`、unread=1（仅入群系统消息，不含历史 2 条），入群后新消息 unread 递增为 1；`/internal/**` 404、Webhook 去重、断连、死组清理、媒体判权、语音时长、12 MB 链路、指标告警、压测基线逐项通过（自动化单测：后端 18 项、im-client-java 7 项、Android 41 项全绿） |
+
+### 本轮发现并修复的问题
+
+- `deploy/docker-compose.yml`：app1/app2 同时声明 `build` 导致 `up -d --build` 并发构建同一 tag 报 `image already exists`；改为仅 app1 构建，app2 复用镜像；并为 app 容器补 `host.docker.internal:host-gateway` 便于本地 Webhook/Alert 联调。
+- `deploy/nginx.compose.conf` / `nginx.conf`：`location /api/media/` 对 `POST /api/media` 触发 301 重定向导致上传失败，改为 `location /api/media`；`worker_processes` 由 `auto`（20 workers 占 126.7MiB/128MiB 逼近 OOM）调整为 compose 2 / 生产 4，实测 Nginx 内存降至约 58~68MiB。
+- `MinioFileStorageService`：多实例同时启动抢建桶时 `BucketAlreadyOwnedByYou` 被记为 ERROR，改为视为已存在并返回。
+- `ErrorCode.FILE_TOO_LARGE` 与 `GlobalExceptionHandler`：超限上传统一返回 HTTP 413（原为 400），与 Nginx 12m 限制一致。
+- `deploy/observability/alerts.yml`：Webhook 积压表达式改为 `max(im_webhook_outbox_pending) > 100`，避免多实例重复告警并使 `alerts.test.yml` 通过。
+- `im-demo-android` `ImDemoApp`：实现 `ImageLoaderFactory` 为 Coil 注入带 `Authorization` 的 OkHttp 客户端，修复聊天图片气泡一直显示占位图的问题（媒体下载需 Token，已实测 GET `/api/media/{id}` 200 并正常显示）。
 
 未完成或待验证，作为下一批任务：
 
-- Android 真机/模拟器端到端验证（登录换票、WS 实时消息、图片/语音上传需 MinIO、群管理操作与通知点击跳转）。
-- Android 质量门禁：当前仅运行 AGP `lintDebug`，未配置 ktlint/detekt（原 simple-chat-android 工程也未配置，补齐需引入对应 Gradle 插件与规则集）。
-- 0.4 跨实例断连：`session.revoked` 发布、消费分支、`ChannelRegistry.disconnect` 已实现，但尚未用真实两实例 WS 连接实测。
-- 0.5 真实 Redis 演练（kill 实例后 90 秒内清理 `gw-*` 组）与 4.5 接入验证。
-- Webhook 真实接收端端到端验证（签名、退避、FAILED 告警）与 outbox 表 SQL 集成测试。
-- 4.4 `promtool` 规则校验、镜像构建与 Compose 实际启动；4.6 目标环境压测并回填 `docs/capacity-baseline.md`；4.8 全量验收。
+- Android 质量门禁：当前仅运行 AGP `lintDebug` 与单元测试，未配置 ktlint/detekt（原 simple-chat-android 工程也未配置，补齐需引入对应 Gradle 插件与规则集）。
+- 生产三实例编排仅做 `config -q` 校验，未在本机实际启动 app3 + node-exporter；生产档资源上限/高可用拓扑需在目标环境验证。
+- `deploy/perf/message-baseline.js`（k6 消息发送基线）与 `im.rate-limit.*` 阈值标定未在目标环境执行（本机无 k6；默认 60 条/分钟/用户限流会主导写入结果）。
+
 

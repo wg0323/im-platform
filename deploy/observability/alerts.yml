@@ -77,7 +77,7 @@ groups:
 
       - alert: ImWebhookFailureOrBacklog
         expr: |
-          im_webhook_outbox_pending > 100
+          max(im_webhook_outbox_pending) > 100
           or
           sum(increase(im_webhook_send_total{result="failure"}[5m])) > 0
         for: 2m

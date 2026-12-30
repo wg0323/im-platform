@@ -8,6 +8,7 @@ import io.minio.GetObjectArgs;
 import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
+import io.minio.errors.ErrorResponseException;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -36,6 +37,13 @@ public class MinioFileStorageService implements FileStorageService {
                 minioClient.makeBucket(MakeBucketArgs.builder().bucket(bucket).build());
                 log.info("MinIO 桶已创建 bucket={}", bucket);
             }
+        } catch (ErrorResponseException e) {
+            String code = e.errorResponse() == null ? "" : e.errorResponse().code();
+            if ("BucketAlreadyOwnedByYou".equals(code) || "BucketAlreadyExists".equals(code)) {
+                log.info("MinIO 桶已存在 bucket={}", bucket);
+                return;
+            }
+            log.error("MinIO 桶初始化失败，上传功能不可用 bucket={}", bucket, e);
         } catch (Exception e) {
             log.error("MinIO 桶初始化失败，上传功能不可用 bucket={}", bucket, e);
         }
